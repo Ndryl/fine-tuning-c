@@ -1,4 +1,4 @@
-# fine-tunning-c
+# fine-tuning-c
 
 Projeto em C com quatro versões do mesmo programa, uma para cada modelo de execução:
 
