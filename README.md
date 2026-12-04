@@ -9,17 +9,45 @@ Projeto em C com quatro versões do mesmo programa, uma para cada modelo de exec
 | `mpi`    | MPI + OpenMP   | `mpicc`        |
 | `cuda`   | CUDA (GPU)     | `nvcc`         |
 
-> Estado atual: cada versão é um *hello world*, para validar o ambiente de compilação e execução.
+O problema é o fine-tuning LoRA do GPT-2 (pesos congelados, LoRA na projeção qkv)
+em textos de Machado de Assis, baseado no [llm.c](https://github.com/karpathy/llm.c).
+
+> Estado atual: `serial` implementada e validada (testes de corretude passando).
+> `omp`, `mpi` e `cuda` ainda são *hello world*.
+
+## Preparação (uma vez)
+
+```bash
+pip install numpy requests tiktoken
+python scripts/prepare_model.py              # models/gpt2_124M.bin + gpt2_tokenizer.bin
+python scripts/prepare_model.py --model 355M # (opcional) 355M / 774M
+python scripts/prepare_data.py               # data/machado_train.bin + machado_val.bin
+```
+
+Os `.bin` gerados ficam fora do git (ver `.gitignore`).
+
+## Testes de corretude
+
+```bash
+make test         # gradient check do LoRA isolado
+make test_grad    # gradient check do LoRA dentro do GPT-2
+make correctness  # testes 1-3: grad checks, B=0 => loss igual ao GPT-2, overfit em 1 batch
+make reference    # curva de loss da serial (config tiny) -> results/reference_loss.csv
+```
 
 ## Estrutura
 
 ```
 .
-├── comum/        # código compartilhado entre as versões (leitura de argumentos)
+├── comum/        # código compartilhado: argumentos, LoRA, GPT-2, dataloader, timer
+├── llmc/         # headers copiados do llm.c (licença MIT)
 ├── serial/       # versão sequencial
 ├── openmp/       # versão com OpenMP
 ├── mpi/          # versão híbrida MPI + OpenMP
 ├── cuda/         # versão para GPU NVIDIA
+├── tests/        # gradient checks e testes de corretude
+├── scripts/      # preparação do modelo e dos dados
+├── results/      # CSVs de resultados (entram no git)
 ├── Makefile      # regras de compilação de cada versão
 └── finetune.sh   # script que compila e executa as versões
 ```
@@ -40,18 +68,23 @@ Se faltar o compilador de algum modo, o script pula esse modo e continua com os 
 Na raiz do repositório, rode:
 
 ```bash
-./finetune.sh [modo] [N] [ITER] [SEED]
+./finetune.sh [modo] [opções do programa...]
 ```
 
 - `modo`: `serial`, `omp`, `mpi`, `cuda` ou `all` (padrão: `all`)
-- `N`, `ITER`, `SEED`: parâmetros do programa (padrão: `256 10 15`)
+- opções (repassadas ao binário; sem opções = config tiny: 124M, B=4, T=64, 20 passos):
+  `--model --data --val --B --T --steps --lr --wd --rank --alpha --seed --threads --csv --save --val_batches --gen --overfit --no-lora --quiet`
+  (`./finetune_serial --help` lista os padrões)
+
+O CSV (`--csv`) tem uma linha por passo: `step,loss,t_compute,t_comm,t_transfer,t_update`.
+O passo 0 é aquecimento e fica fora das médias.
 
 Exemplos:
 
 ```bash
 ./finetune.sh                          # compila e roda todas as versões
 ./finetune.sh omp                      # só a versão OpenMP
-./finetune.sh serial 512 20 42         # com parâmetros próprios
+./finetune.sh serial --steps 200 --val_batches 10 --gen 60   # treino maior + amostra de texto
 OMP_NUM_THREADS=4 ./finetune.sh omp    # define o número de threads
 NP=2 OMP_NUM_THREADS=8 ./finetune.sh mpi   # 2 processos MPI com 4 threads cada
 ```

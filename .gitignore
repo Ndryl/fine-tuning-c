@@ -1,0 +1,23 @@
+# Instruções locais do assistente
+CLAUDE.md
+
+# Pesos e datasets (gerados; GitHub recusa > 100 MB)
+models/*.bin
+data/*.bin
+data/raw/
+adapter*.bin
+
+# Build
+bin/
+*.o
+finetune_serial
+finetune_omp
+finetune_mpi
+finetune_cuda
+finetune_omp_gpu
+tests/test_lora
+tests/bench_lora
+tests/test_gpt2_lora_grad
+
+# Logs
+logs/

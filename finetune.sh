@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Uso: ./finetune.sh [serial|omp|mpi|cuda|all] [N] [ITER] [SEED]
+# Uso: ./finetune.sh [serial|omp|mpi|cuda|all] [opções do programa...]
+#   ex.: ./finetune.sh serial --steps 20 --csv logs/serial.csv
+#        ./finetune.sh omp --model models/gpt2_355M.bin --T 128
+#   Opções: --model --data --B --T --steps --lr --rank --seed --csv --threads ...
+#   (lista completa: ./finetune_serial --help). Sem opções = config tiny.
 # Variaveis: OMP_NUM_THREADS (padrao 8), NP = processos MPI (padrao 4)
 
 cd "$(dirname "$0")" || exit 1
 
 MODO=${1:-all}
-N=${2:-256}
-ITER=${3:-10}
-SEED=${4:-15}
-ARGS="$N $ITER $SEED"
+shift $(( $# > 0 ? 1 : 0 ))
+ARGS=("$@")
 
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-8}
 NP=${NP:-4}
@@ -29,14 +31,14 @@ rodar() {
     if "$@"; then ok+=("$modo"); else falhou+=("$modo"); fi
 }
 
-run_serial() { rodar serial gcc   ./finetune_serial $ARGS; }
-run_omp()    { rodar omp    gcc   ./finetune_omp    $ARGS; }
-run_cuda()   { rodar cuda   nvcc  ./finetune_cuda   $ARGS; }
+run_serial() { rodar serial gcc   ./finetune_serial "${ARGS[@]}"; }
+run_omp()    { rodar omp    gcc   ./finetune_omp    "${ARGS[@]}"; }
+run_cuda()   { rodar cuda   nvcc  ./finetune_cuda   "${ARGS[@]}"; }
 run_mpi() {
     # Divide as threads OpenMP entre os processos MPI
     local t=$(( OMP_NUM_THREADS / NP )); (( t < 1 )) && t=1
     OMP_NUM_THREADS=$t rodar mpi mpicc \
-        mpirun --oversubscribe -np "$NP" -x OMP_NUM_THREADS ./finetune_mpi $ARGS
+        mpirun --oversubscribe -np "$NP" -x OMP_NUM_THREADS ./finetune_mpi "${ARGS[@]}"
 }
 
 case "$MODO" in
