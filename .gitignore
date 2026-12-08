@@ -21,3 +21,7 @@ tests/test_gpt2_lora_grad
 
 # Logs
 logs/
+
+# cópia para enviar ao NPAD por SFTP
+npad_envio/
+results/
