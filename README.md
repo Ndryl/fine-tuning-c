@@ -13,7 +13,48 @@ O problema é o fine-tuning LoRA do GPT-2 (pesos congelados, LoRA na projeção 
 em textos de Machado de Assis, baseado no [llm.c](https://github.com/karpathy/llm.c).
 
 > Estado atual: `serial` implementada e validada (testes de corretude passando).
-> `omp`, `mpi` e `cuda` ainda são *hello world*.
+> `omp` e `mpi` implementadas (falta validar no NPAD). `cuda` ainda é *hello world*.
+
+## Versão OpenMP
+
+`openmp/main.c` inclui o mesmo laço de treino da serial; a paralelização está
+nos `#pragma omp parallel for` dos kernels em `comum/gpt2_lora.c` e `comum/lora.c`
+(ignorados sem `-fopenmp`, então a serial não muda). Todos os laços paralelos
+escrevem em posições disjuntas, sem atomics nem reduções, para a loss ficar
+igual à da serial. A exceção é o `attention_backward`: o passo `t` acumula em
+`dkey`/`dvalue` de todos os `t2 <= t`, então os laços foram reordenados para
+`(b, h)` paralelo e `t` sequencial.
+
+Medição no NPAD (array de 100 a 500 passos; serial + OpenMP com 1, 2, 4, ... threads):
+
+```bash
+mkdir -p logs && sbatch scripts/npad_omp.sbatch
+# teste rápido antes:
+sbatch --array=0 --time=00:30:00 --export=ALL,STEPS_LIST=10,THREADS_LIST="1 8" scripts/npad_omp.sbatch
+```
+
+Resultados em `results/omp/resumo.csv` (uma linha por execução, médias sem o passo 0).
+
+## Versão MPI + OpenMP
+
+Paralelismo de dados: cada rank tem o modelo inteiro e processa `--B` linhas do
+batch global (`nprocs * B`); dentro do rank os kernels usam os pragmas OpenMP.
+Depois do backward, um único `MPI_Allreduce` soma o buffer contíguo de gradientes
+do LoRA (média entre ranks) e cada rank aplica o mesmo AdamW, então os parâmetros
+continuam iguais em todos. O tempo do allreduce vai em `t_comm`; no CSV, cada fase
+é o tempo do rank mais lento.
+
+`--B` é o batch **por rank**: 2 ranks com `--B 2` veem os mesmos tokens que a
+serial com `--B 4` (teste de consistência).
+
+```bash
+mkdir -p logs && sbatch scripts/npad_mpi.sbatch        # escala forte, B global = 4
+sbatch --export=ALL,ESCALA=fraca scripts/npad_mpi.sbatch
+# teste rápido antes:
+sbatch --array=0 --time=00:30:00 --export=ALL,STEPS_LIST=10 scripts/npad_mpi.sbatch
+```
+
+Resultados em `results/mpi/resumo.csv`.
 
 ## Preparação (uma vez)
 

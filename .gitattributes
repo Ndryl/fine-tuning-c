@@ -1,0 +1,6 @@
+# scripts e CSVs sempre com LF, mesmo em checkout no Windows (o bash do Linux
+# não aceita CRLF e o teste de consistência compara CSVs byte a byte)
+*.sh     text eol=lf
+*.sbatch text eol=lf
+*.csv    text eol=lf
+Makefile text eol=lf

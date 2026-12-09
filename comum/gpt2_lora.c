@@ -42,6 +42,7 @@ static void *malloc_or_die(size_t bytes) {
 
 static void encoder_forward(float *out, const int *inp, const float *wte, const float *wpe,
                             int B, int T, int C) {
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
         for (int t = 0; t < T; t++) {
             float *out_bt = out + b * T * C + t * C;
@@ -60,6 +61,7 @@ static void layernorm_forward(float *out, float *mean, float *rstd,
                               const float *inp, const float *weight, const float *bias,
                               int B, int T, int C) {
     float eps = 1e-5f;
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
         for (int t = 0; t < T; t++) {
             const float *x = inp + b * T * C + t * C;
@@ -88,6 +90,7 @@ static void layernorm_forward(float *out, float *mean, float *rstd,
 static void layernorm_backward_input_only(float *dinp, const float *dout, const float *inp,
                                           const float *weight, const float *mean,
                                           const float *rstd, int B, int T, int C) {
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
         for (int t = 0; t < T; t++) {
             const float *dout_bt = dout + b * T * C + t * C;
@@ -243,9 +246,15 @@ static void attention_backward(float *dinp, float *dpreatt, float *datt, const f
     int hs = C / NH;
     float scale = 1.f / sqrtf(hs);
 
+    // OpenMP: no llm.c o laço é (b, t, h), mas o passo t acumula em dvalue/dkey
+    // de todos os t2 <= t, então paralelizar em t dá condição de corrida.
+    // Com (b, h) fora e t dentro, cada iteração paralela só toca a fatia da
+    // cabeça h do batch b (em dinp, datt e dpreatt): sem corrida, e a ordem
+    // das somas em cada posição continua a da serial (resultado idêntico).
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
-        for (int t = 0; t < T; t++) {
-            for (int h = 0; h < NH; h++) {
+        for (int h = 0; h < NH; h++) {
+            for (int t = 0; t < T; t++) {
                 const float *att_bth = att + b * NH * T * T + h * T * T + t * T;
                 float *datt_bth = datt + b * NH * T * T + h * T * T + t * T;
                 float *dpreatt_bth = dpreatt + b * NH * T * T + h * T * T + t * T;
@@ -285,6 +294,7 @@ static void attention_backward(float *dinp, float *dpreatt, float *datt, const f
 
 #define GELU_SCALING_FACTOR sqrtf(2.0f / M_PI)
 static void gelu_forward(float *out, const float *inp, int N) {
+    #pragma omp parallel for
     for (int i = 0; i < N; i++) {
         float x = inp[i];
         float cube = 0.044715f * x * x * x;
@@ -297,6 +307,7 @@ static void gelu_forward(float *out, const float *inp, int N) {
 __attribute__((optimize("no-finite-math-only")))
 #endif
 static void gelu_backward(float *dinp, const float *inp, const float *dout, int N) {
+    #pragma omp parallel for
     for (int i = 0; i < N; i++) {
         float x = inp[i];
         float cube = 0.044715f * x * x * x;
@@ -311,10 +322,12 @@ static void gelu_backward(float *dinp, const float *inp, const float *dout, int 
 }
 
 static void residual_forward(float *out, const float *inp1, const float *inp2, int N) {
+    #pragma omp parallel for
     for (int i = 0; i < N; i++) { out[i] = inp1[i] + inp2[i]; }
 }
 
 static void residual_backward(float *dinp1, float *dinp2, const float *dout, int N) {
+    #pragma omp parallel for
     for (int i = 0; i < N; i++) {
         dinp1[i] += dout[i];
         dinp2[i] += dout[i];
@@ -344,6 +357,7 @@ static void softmax_forward(float *probs, const float *logits, int B, int T, int
 
 static void crossentropy_forward(float *losses, const float *probs, const int *targets,
                                  int B, int T, int Vp) {
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
         for (int t = 0; t < T; t++) {
             const float *probs_bt = probs + b * T * Vp + t * Vp;
@@ -356,6 +370,7 @@ static void crossentropy_forward(float *losses, const float *probs, const int *t
 static void crossentropy_softmax_backward(float *dlogits, const float *dlosses,
                                           const float *probs, const int *targets,
                                           int B, int T, int V, int Vp) {
+    #pragma omp parallel for collapse(2)
     for (int b = 0; b < B; b++) {
         for (int t = 0; t < T; t++) {
             float *dlogits_bt = dlogits + b * T * Vp + t * Vp;
