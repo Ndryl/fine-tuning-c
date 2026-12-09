@@ -1,12 +1,15 @@
-.PHONY: all serial omp mpi cuda clean test test_grad bench correctness reference
+.PHONY: all serial omp mpi cuda clean test test_grad bench correctness correctness_cuda reference
 
 # -O3 -ffast-math -march=native ~ o -Ofast do llm.c. No NPAD, compile no nó de
 # execução (dentro do sbatch) por causa do -march=native.
 OPT    ?= -O3 -ffast-math -march=native
 CFLAGS  = $(OPT) -Icomum -Illmc -Wno-unknown-pragmas
 COMUM   = comum/*.c
-# nvcc não aceita as flags do gcc acima
-NVFLAGS ?= -O3 -Icomum -Illmc
+# nvcc não aceita as flags do gcc acima. CUDA_ARCH=native precisa de CUDA >= 11.5
+# e de uma GPU visível (compile dentro do job); senão: make cuda CUDA_ARCH=sm_70
+# make cuda TF32=1 liga TF32 nos gemms (Ampere+): mais rápido, menos preciso.
+CUDA_ARCH ?= native
+NVFLAGS ?= -O3 -arch=$(CUDA_ARCH) -Icomum -Illmc $(if $(TF32),-DUSE_TF32)
 
 all: serial omp mpi cuda
 
@@ -19,8 +22,16 @@ omp:
 mpi:
 	mpicc $(CFLAGS) -fopenmp $(COMUM) mpi/*.c -o finetune_mpi -lm
 
+# comum/*.c é C puro (o nvcc compilaria como C++ e o lora.c não passaria):
+# gcc gera os .o e o nvcc liga tudo com o cuBLAS
 cuda:
-	nvcc $(NVFLAGS) $(COMUM) cuda/*.cu -o finetune_cuda -lm
+	@mkdir -p build/cuda
+	for f in $(COMUM); do gcc $(CFLAGS) -c $$f -o build/cuda/$$(basename $$f .c).o || exit 1; done
+	nvcc $(NVFLAGS) cuda/*.cu build/cuda/*.o -o finetune_cuda -lcublas -lm
+
+# testes 2-3 na versão cuda (o teste 1 roda na CPU)
+correctness_cuda: cuda tests/test_lora tests/test_gpt2_lora_grad
+	BIN=./finetune_cuda bash tests/test_correctness.sh
 
 # ---------------------------------------------------------------- testes
 # 1) gradient check do LoRA (tem que passar sempre)
@@ -56,4 +67,5 @@ reference: serial
 	@echo "gravado results/reference_loss.csv"
 
 clean:
+	rm -rf build
 	rm -f finetune_serial finetune_omp finetune_mpi finetune_cuda tests/test_lora tests/bench_lora tests/test_gpt2_lora_grad

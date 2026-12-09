@@ -5,6 +5,8 @@
 #   Opções: --model --data --B --T --steps --lr --rank --seed --csv --threads ...
 #   (lista completa: ./finetune_serial --help). Sem opções = config tiny.
 # Variaveis: OMP_NUM_THREADS (padrao 8), NP = processos MPI (padrao 4)
+#   cuda: CUDA_ARCH (padrao native, ex.: sm_70), TF32=1 (gemms em TF32)
+#         ex.: CUDA_ARCH=sm_80 TF32=1 ./finetune.sh cuda --B 8 --T 256
 
 cd "$(dirname "$0")" || exit 1
 
@@ -33,7 +35,15 @@ rodar() {
 
 run_serial() { rodar serial gcc   ./finetune_serial "${ARGS[@]}"; }
 run_omp()    { rodar omp    gcc   ./finetune_omp    "${ARGS[@]}"; }
-run_cuda()   { rodar cuda   nvcc  ./finetune_cuda   "${ARGS[@]}"; }
+run_cuda() {
+    # Compilar exige nvcc; rodar exige uma GPU visível (no NPAD: dentro de um job com --gres=gpu)
+    if command -v nvidia-smi >/dev/null 2>&1 && ! nvidia-smi -L >/dev/null 2>&1; then
+        echo "================ cuda ================"
+        echo ">> nenhuma GPU visivel neste no, pulando cuda"
+        pulou+=("cuda"); return
+    fi
+    rodar cuda nvcc ./finetune_cuda "${ARGS[@]}"
+}
 run_mpi() {
     # Divide as threads OpenMP entre os processos MPI
     local t=$(( OMP_NUM_THREADS / NP )); (( t < 1 )) && t=1

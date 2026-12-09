@@ -25,3 +25,7 @@ logs/
 # cópia para enviar ao NPAD por SFTP
 npad_envio/
 results/
+
+# Ambiente Python local
+.venv/
+__pycache__/
