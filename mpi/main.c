@@ -133,6 +133,7 @@ int main(int argc, char **argv) {
     int n_grads = (int)model.lora.n_params;
     float inv_nprocs = 1.0f / nprocs;
     double soma_compute = 0, soma_comm = 0, soma_update = 0;
+    double soma_compute_med = 0, soma_comm_min = 0;   // desbalanceamento e comunicação pura
     MPI_Barrier(MPI_COMM_WORLD);   // todos começam juntos
     for (int step = 0; step < cfg.steps; step++) {
         if (cfg.overfit) { dataloader_reset(&train); }
@@ -164,14 +165,28 @@ int main(int argc, char **argv) {
         MPI_Allreduce(MPI_IN_PLACE, &loss, 1, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
         loss *= inv_nprocs;
         double t[3] = {t1 - t0, t2 - t1, t3 - t2};
+        // média do compute entre ranks (desbalanceamento = 1 - média/máx) e o
+        // menor t_comm: o rank mais lento quase não espera no allreduce, então o
+        // mínimo é a comunicação "pura"; o máximo inclui a espera pelo mais lento
+        double c_soma = t[0], m_min = t[1];
+        MPI_Allreduce(MPI_IN_PLACE, &c_soma, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, &m_min, 1, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
         MPI_Allreduce(MPI_IN_PLACE, t, 3, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
 
         if (csv) {
             fprintf(csv, "%d,%.9g,%.9f,%.9f,%.9f,%.9f\n", step, loss, t[0], t[1], 0.0, t[2]);
         }
-        if (step > 0) { soma_compute += t[0]; soma_comm += t[1]; soma_update += t[2]; }   // passo 0 = aquecimento
+        if (step > 0) {                                         // passo 0 = aquecimento
+            soma_compute += t[0]; soma_comm += t[1]; soma_update += t[2];
+            soma_compute_med += c_soma / nprocs; soma_comm_min += m_min;
+        }
         if (!cfg.quiet && rank == 0) {
             printf("step %3d: loss %.6f  (%.1f ms)\n", step, loss, 1e3 * (t[0] + t[1] + t[2]));
+        }
+        // curva de validação (fora do relógio; todos os ranks participam)
+        if (cfg.val_every > 0 && cfg.val_batches > 0 && (step + 1) % cfg.val_every == 0) {
+            float vl = val_loss(&model, &val, cfg.val_batches);
+            if (rank == 0) { printf("val step %d: %.6f\n", step, vl); }
         }
     }
 
@@ -183,6 +198,10 @@ int main(int argc, char **argv) {
                "total %.2f ms/passo, %.0f tokens/s\n", VERSAO, n, 1e3 * soma_compute / n,
                1e3 * soma_comm / n, 1e3 * soma_update / n, 1e3 * passo,
                (double)nprocs * cfg.B * cfg.T / passo);
+        printf("[%s] desbalanceamento: compute máx %.2f ms, média %.2f ms (%.2f%%); "
+               "comm mín (pura) %.3f ms, máx %.3f ms\n", VERSAO, 1e3 * soma_compute / n,
+               1e3 * soma_compute_med / n, 100.0 * (1.0 - soma_compute_med / soma_compute),
+               1e3 * soma_comm_min / n, 1e3 * soma_comm / n);
     }
     if (csv) { fclose(csv); }
     if (cfg.val_batches > 0) {

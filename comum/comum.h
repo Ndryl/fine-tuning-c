@@ -24,6 +24,7 @@ typedef struct {
     int seed;               // --seed
     int threads;            // --threads 0 = usa OMP_NUM_THREADS
     int val_batches;        // --val_batches  0 = não avalia
+    int val_every;          // --val_every N  val loss a cada N passos (fora do relógio; 0 = só início/fim)
     int gen;                // --gen     tokens gerados no fim (demo, fora do relógio)
     int overfit;            // --overfit  repete sempre o 1º batch (teste de corretude 3)
     int no_lora;            // --no-lora  GPT-2 puro, sem treino (teste de corretude 2)

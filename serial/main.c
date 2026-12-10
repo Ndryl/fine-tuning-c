@@ -128,6 +128,10 @@ int main(int argc, char **argv) {
         if (!cfg.quiet) {
             printf("step %3d: loss %.6f  (%.1f ms)\n", step, model.mean_loss, 1e3 * (t3 - t0));
         }
+        // curva de validação (fora do relógio): "val step N: X" = depois de N+1 atualizações
+        if (cfg.val_every > 0 && cfg.val_batches > 0 && (step + 1) % cfg.val_every == 0) {
+            printf("val step %d: %.6f\n", step, val_loss(&model, &val, cfg.val_batches));
+        }
     }
 
     // ---------------- resumo e utilitários finais (fora do relógio)

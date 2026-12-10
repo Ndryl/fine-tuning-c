@@ -27,6 +27,7 @@ static void uso(const char *prog) {
            "  --csv PATH          tempos por passo   (não grava)\n"
            "  --save PATH         salva o adaptador  (não salva)\n"
            "  --val_batches N     avalia val loss antes/depois (0)\n"
+           "  --val_every N       val loss a cada N passos (0; exige --val_batches)\n"
            "  --gen N             gera N tokens no fim (0)\n"
            "  --overfit           repete sempre o 1º batch\n"
            "  --no-lora           GPT-2 puro, só forward\n"
@@ -44,7 +45,7 @@ void ler_config(int argc, char **argv, Config *c) {
     c->lr = 1e-3f; c->weight_decay = 0.0f;
     c->rank = 8; c->alpha = 16.0f;
     c->seed = 1337; c->threads = 0;
-    c->val_batches = 0; c->gen = 0;
+    c->val_batches = 0; c->val_every = 0; c->gen = 0;
     c->overfit = 0; c->no_lora = 0; c->quiet = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -72,6 +73,7 @@ void ler_config(int argc, char **argv, Config *c) {
         else if (!strcmp(k, "--seed"))        c->seed = atoi(v);
         else if (!strcmp(k, "--threads"))     c->threads = atoi(v);
         else if (!strcmp(k, "--val_batches")) c->val_batches = atoi(v);
+        else if (!strcmp(k, "--val_every"))   c->val_every = atoi(v);
         else if (!strcmp(k, "--gen"))         c->gen = atoi(v);
         else { fprintf(stderr, "Erro: opção desconhecida %s\n", k); uso(argv[0]); exit(1); }
     }
